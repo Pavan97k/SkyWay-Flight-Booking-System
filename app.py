@@ -1,440 +1,645 @@
+from flask import Flask, render_template, request, redirect, session, jsonify, flash
+from werkzeug.security import generate_password_hash, check_password_hash
+from datetime import datetime, timedelta
+from pathlib import Path
+from math import radians, sin, cos, asin, sqrt
+from functools import wraps
+import sqlite3
+import random
+import secrets
+import os
+import re
 
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SkyWay | Smart Flight Booking</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-</head>
-<body>
+app = Flask(__name__)
+app.secret_key = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
 
-<nav class="navbar">
-    <a href="/" class="logo">✈ Sky<span>Way</span></a>
+DB = Path(__file__).parent / "flight_booking_pro.db"
 
-    <div class="nav-links">
-        <a href="/">Home</a>
-        <a href="#flights">Flights</a>
-        <a href="#bookings">My Bookings</a>
-        <a href="#about">About</a>
+CITIES = {
+    "Bangalore": (13.1986, 77.7066, "BLR"),
+    "Hyderabad": (17.2403, 78.4294, "HYD"),
+    "Delhi": (28.5562, 77.1000, "DEL"),
+    "Mumbai": (19.0896, 72.8656, "BOM"),
+    "Chennai": (12.9941, 80.1709, "MAA"),
+    "Kolkata": (22.6547, 88.4467, "CCU"),
+    "Goa": (15.3808, 73.8314, "GOI"),
+    "Pune": (18.5822, 73.9197, "PNQ"),
+    "Ahmedabad": (23.0772, 72.6347, "AMD"),
+    "Jaipur": (26.8242, 75.8122, "JAI"),
+    "Lucknow": (26.7606, 80.8893, "LKO"),
+    "Kochi": (10.1520, 76.4019, "COK"),
+    "Visakhapatnam": (17.7212, 83.2245, "VTZ"),
+    "Vijayawada": (16.5304, 80.7968, "VGA"),
+    "Tirupati": (13.6325, 79.5433, "TIR"),
+    "Patna": (25.5913, 85.0880, "PAT"),
+    "Bhopal": (23.2875, 77.3374, "BHO"),
+    "Indore": (22.7218, 75.8011, "IDR"),
+    "Nagpur": (21.0922, 79.0472, "NAG"),
+    "Guwahati": (26.1061, 91.5859, "GAU")
+}
 
-        {% if session.get('user_id') %}
-            <span>Hello, {{ session.get('username') }}</span>
-            <form action="/logout" method="POST">
-                <button class="nav-btn">Logout</button>
-            </form>
-        {% else %}
-            <a class="nav-btn" href="#account">Login / Register</a>
-        {% endif %}
-    </div>
-</nav>
+AIRLINES = [
+    ("IndiGo", "6E"),
+    ("Air India", "AI"),
+    ("Air India Express", "IX"),
+    ("Akasa Air", "QP"),
+    ("SpiceJet", "SG")
+]
 
-{% with messages = get_flashed_messages() %}
-    {% for message in messages %}
-        <div class="notification">{{ message }}</div>
-    {% endfor %}
-{% endwith %}
 
-<section class="hero">
-    <div class="hero-content">
-        <span class="eyebrow">YOUR JOURNEY STARTS HERE</span>
-        <h1>Explore the world.<br>Fly smarter.</h1>
-        <p>Discover affordable flights, effortless reservations
-           and intelligent travel assistance.</p>
-        <a href="#search" class="primary-btn">Explore Flights →</a>
-    </div>
+def get_db():
+    db = sqlite3.connect(DB, timeout=10)
+    db.row_factory = sqlite3.Row
+    db.execute("PRAGMA foreign_keys = ON")
+    return db
 
-    <div class="hero-plane">✈</div>
-</section>
 
-<main class="container">
+def calculate_distance(source, destination):
+    lat1, lon1, _ = CITIES[source]
+    lat2, lon2, _ = CITIES[destination]
 
-    <section class="search-panel" id="search">
-        <h2>Find your next flight</h2>
-        <p>Choose your route and travel date.</p>
+    lat1, lon1, lat2, lon2 = map(
+        radians, [lat1, lon1, lat2, lon2]
+    )
 
-        <form method="GET" action="/#flights" class="search-grid">
-            <div>
-                <label>Flying from</label>
-                <select name="source" required>
-                    <option value="">Departure city</option>
-                    {% for city in cities %}
-                    <option value="{{ city }}"
-                        {% if source == city %}selected{% endif %}>
-                        {{ city }} ({{ cities[city][2] }})
-                    </option>
-                    {% endfor %}
-                </select>
-            </div>
+    a = sin((lat2 - lat1) / 2) ** 2 + (
+        cos(lat1) * cos(lat2) *
+        sin((lon2 - lon1) / 2) ** 2
+    )
 
-            <div>
-                <label>Flying to</label>
-                <select name="destination" required>
-                    <option value="">Destination city</option>
-                    {% for city in cities %}
-                    <option value="{{ city }}"
-                        {% if destination == city %}selected{% endif %}>
-                        {{ city }} ({{ cities[city][2] }})
-                    </option>
-                    {% endfor %}
-                </select>
-            </div>
+    return round(6371 * 2 * asin(sqrt(min(1, a))))
 
-            <div>
-                <label>Departure date</label>
-                <input type="date" name="date"
-                       value="{{ travel_date }}" min="{{ today }}" required>
-            </div>
 
-            <div>
-                <label>Sort by</label>
-                <select name="sort">
-                    <option value="price" {% if sort == 'price' %}selected{% endif %}>
-                        Lowest price
-                    </option>
-                    <option value="duration" {% if sort == 'duration' %}selected{% endif %}>
-                        Shortest duration
-                    </option>
-                    <option value="departure" {% if sort == 'departure' %}selected{% endif %}>
-                        Departure time
-                    </option>
-                </select>
-            </div>
+def duration_text(minutes):
+    return f"{minutes // 60}h {minutes % 60}m"
 
-            <button class="primary-btn">Search Flights</button>
-        </form>
-    </section>
 
-    <section class="stats">
-        <div><strong>{{ count }}+</strong><span>Sample Flights</span></div>
-        <div><strong>{{ cities|length }}</strong><span>Destinations</span></div>
-        <div><strong>5</strong><span>Airlines</span></div>
-        <div><strong>24/7</strong><span>Smart Assistance</span></div>
-    </section>
+app.jinja_env.globals.update(duration_text=duration_text)
 
-    <section id="flights" class="section">
-        <div class="section-heading">
-            <span class="eyebrow">DISCOVER YOUR NEXT DESTINATION</span>
-            <h2>
-                {% if source and destination %}
-                    {{ source }} to {{ destination }}
-                {% else %}
-                    Explore available flights
-                {% endif %}
-            </h2>
-            <p>Compare schedules, distances and affordable fares.</p>
-        </div>
 
-        <div class="flight-grid">
-            {% for flight in flights %}
-            <article class="flight-card">
+def initialize_database():
+    db = get_db()
 
-                <div class="flight-header">
-                    <div class="airline-icon">✈</div>
-                    <div>
-                        <h3>{{ flight.airline }}</h3>
-                        <small>{{ flight.flight_number }}</small>
-                    </div>
-                    <span class="tag">Economy</span>
-                </div>
+    db.executescript("""
+        CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT UNIQUE NOT NULL,
+            email TEXT UNIQUE NOT NULL,
+            password TEXT NOT NULL
+        );
 
-                <div class="route">
-                    <div>
-                        <h2>{{ flight.departure }}</h2>
-                        <strong>{{ cities[flight.source][2] }}</strong>
-                        <small>{{ flight.source }}</small>
-                    </div>
+        CREATE TABLE IF NOT EXISTS flights (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            flight_number TEXT UNIQUE NOT NULL,
+            airline TEXT NOT NULL,
+            source TEXT NOT NULL,
+            destination TEXT NOT NULL,
+            departure TEXT NOT NULL,
+            arrival TEXT NOT NULL,
+            distance INTEGER NOT NULL,
+            duration INTEGER NOT NULL,
+            price INTEGER NOT NULL,
+            seats INTEGER NOT NULL CHECK(seats >= 0)
+        );
 
-                    <div class="route-middle">
-                        <small>{{ duration_text(flight.duration) }}</small>
-                        <div class="flight-line">✈</div>
-                        <small>Direct</small>
-                    </div>
+        CREATE TABLE IF NOT EXISTS bookings (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            pnr TEXT UNIQUE NOT NULL,
+            user_id INTEGER NOT NULL,
+            flight_id INTEGER NOT NULL,
+            passenger TEXT NOT NULL,
+            travel_date TEXT NOT NULL,
+            quantity INTEGER NOT NULL,
+            total INTEGER NOT NULL,
+            status TEXT DEFAULT 'Confirmed',
+            FOREIGN KEY(user_id) REFERENCES users(id),
+            FOREIGN KEY(flight_id) REFERENCES flights(id)
+        );
 
-                    <div>
-                        <h2>{{ flight.arrival }}</h2>
-                        <strong>{{ cities[flight.destination][2] }}</strong>
-                        <small>{{ flight.destination }}</small>
-                    </div>
-                </div>
+        CREATE TABLE IF NOT EXISTS inventory (
+            flight_id INTEGER NOT NULL,
+            travel_date TEXT NOT NULL,
+            seats INTEGER NOT NULL CHECK(seats >= 0),
+            PRIMARY KEY(flight_id, travel_date),
+            FOREIGN KEY(flight_id) REFERENCES flights(id)
+        );
+    """)
 
-                <div class="flight-info">
-                    <span>📍 {{ flight.distance }} km</span>
-                    <span>💺 {{ flight.available }} seats</span>
-                </div>
+    if db.execute("SELECT COUNT(*) FROM flights").fetchone()[0] == 0:
+        rng = random.Random(42)
+        records = []
+        number = 100
 
-                <div class="price-row">
-                    <div>
-                        <small>Fare per passenger</small>
-                        <h2>₹{{ "{:,}".format(flight.price) }}</h2>
-                    </div>
-                    <button class="primary-btn"
-                        onclick="document.getElementById('booking-{{ flight.id }}').showModal()">
-                        Book Now
-                    </button>
-                </div>
+        for source in CITIES:
+            for destination in CITIES:
+                if source == destination:
+                    continue
 
-                <dialog id="booking-{{ flight.id }}">
-                    <button class="close-btn"
-                        onclick="this.closest('dialog').close()">×</button>
+                distance = calculate_distance(source, destination)
+                duration = max(45, round(distance / 720 * 60 + 35))
 
-                    <h2>Complete your booking</h2>
-                    <p>{{ flight.source }} → {{ flight.destination }}</p>
-                    <p>{{ flight.airline }} | {{ flight.flight_number }}</p>
+                for hour in [6, 13, 19]:
+                    airline, code = rng.choice(AIRLINES)
+                    departure = datetime(2026, 1, 1, hour, rng.choice([0, 15, 30, 45]))
+                    arrival = departure + timedelta(minutes=duration)
 
-                    {% if session.get('user_id') %}
-                    <form action="/book/{{ flight.id }}" method="POST">
-                        <label>Lead passenger name</label>
-                        <input name="passenger" required>
+                    price = round(
+                        (1800 + distance * 2.5 + rng.randint(200, 1500)) / 50
+                    ) * 50
 
-                        <label>Travel date</label>
-                        <input type="date" name="date"
-                            value="{{ travel_date }}" min="{{ today }}" required>
+                    records.append((
+                        f"{code}-{number}",
+                        airline,
+                        source,
+                        destination,
+                        departure.strftime("%H:%M"),
+                        arrival.strftime("%H:%M"),
+                        distance,
+                        duration,
+                        price,
+                        rng.randint(40, 180)
+                    ))
 
-                        <label>Number of passengers</label>
-                        <input type="number" name="quantity"
-                            value="1" min="1" max="6"
-                            oninput="this.form.querySelector('.total').textContent =
-                            'Total: ₹' + (this.value * {{ flight.price }}).toLocaleString('en-IN')"
-                            required>
+                    number += 1
 
-                        <h3 class="total">Total: ₹{{ flight.price }}</h3>
-                        <p class="muted">Demo reservation. No real payment.</p>
-                        <button class="primary-btn">Confirm Booking</button>
-                    </form>
-                    {% else %}
-                        <p>Please log in before booking.</p>
-                        <a href="#account" class="primary-btn"
-                           onclick="this.closest('dialog').close()">Login</a>
-                    {% endif %}
-                </dialog>
-            </article>
+        db.executemany("""
+            INSERT INTO flights (
+                flight_number, airline, source, destination,
+                departure, arrival, distance, duration,
+                price, seats
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, records)
 
-            {% else %}
-            <div class="empty">
-                No flights found. Please choose different cities.
-            </div>
-            {% endfor %}
-        </div>
-    </section>
+    db.commit()
+    db.close()
 
-    <section id="bookings" class="section">
-        <div class="section-heading">
-            <h2>My Bookings</h2>
-            <p>Manage your reservations and travel details.</p>
-        </div>
 
-        {% if session.get('user_id') %}
-            {% for booking in bookings %}
-            <div class="ticket">
-                <div>
-                    <span class="eyebrow">BOOKING REFERENCE</span>
-                    <h2>{{ booking.pnr }}</h2>
-                    <h3>{{ booking.source }} → {{ booking.destination }}</h3>
-                    <p>{{ booking.airline }} | {{ booking.flight_number }}</p>
-                    <p>Passenger: {{ booking.passenger }}</p>
-                    <p>Date: {{ booking.travel_date }}</p>
-                    <p>Departure: {{ booking.departure }} |
-                       Arrival: {{ booking.arrival }}</p>
-                    <p>Passengers: {{ booking.quantity }}</p>
-                </div>
+def login_required(function):
+    @wraps(function)
+    def wrapper(*args, **kwargs):
+        if "user_id" not in session:
+            flash("Please log in to continue.")
+            return redirect("/")
+        return function(*args, **kwargs)
+    return wrapper
 
-                <div>
-                    <span class="tag">{{ booking.status }}</span>
-                    <h2>₹{{ "{:,}".format(booking.total) }}</h2>
 
-                    {% if booking.status == 'Confirmed' %}
-                    <button class="primary-btn"
-                        onclick="window.print()">Print Ticket</button>
+@app.route("/")
+def home():
+    if "user_id" not in session:
+        return render_template("login.html")
+    source = request.args.get("source", "")
+    destination = request.args.get("destination", "")
+    travel_date = request.args.get(
+        "date", datetime.now().date().isoformat()
+    )
+    sort = request.args.get("sort", "price")
 
-                    <form action="/cancel/{{ booking.id }}" method="POST"
-                        onsubmit="return confirm('Cancel this booking?')">
-                        <button class="danger-btn">Cancel Booking</button>
-                    </form>
-                    {% endif %}
-                </div>
-            </div>
-
-            {% else %}
-                <div class="empty">You have no bookings yet.</div>
-            {% endfor %}
-        {% else %}
-            <div class="empty">Log in to view your bookings.</div>
-        {% endif %}
-    </section>
-
-    {% if not session.get('user_id') %}
-    <section id="account" class="section">
-        <div class="section-heading">
-            <h2>Your SkyWay Account</h2>
-        </div>
-
-        <div class="account-grid">
-            <form action="/login" method="POST" class="form-card">
-                <h2>Welcome back</h2>
-                <p>Log in to manage your journey.</p>
-
-                <label>Email address</label>
-                <input type="email" name="email" required>
-
-                <label>Password</label>
-                <input type="password" name="password" required>
-
-                <button class="primary-btn">Login</button>
-            </form>
-
-            <form action="/register" method="POST" class="form-card">
-                <h2>Create an account</h2>
-                <p>Start your travel journey today.</p>
-
-                <label>Username</label>
-                <input name="username" required>
-
-                <label>Email address</label>
-                <input type="email" name="email" required>
-
-                <label>Password</label>
-                <input type="password" name="password" minlength="6" required>
-
-                <button class="primary-btn">Register</button>
-            </form>
-        </div>
-    </section>
-    {% endif %}
-
-    <section id="about" class="section">
-        <div class="section-heading">
-            <h2>Why choose SkyWay?</h2>
-        </div>
-
-        <div class="feature-grid">
-            <div class="form-card">
-                <h2>✈</h2>
-                <h3>Multiple destinations</h3>
-                <p>Explore hundreds of sample flight schedules.</p>
-            </div>
-
-            <div class="form-card">
-                <h2>💳</h2>
-                <h3>Transparent pricing</h3>
-                <p>Compare fares and calculate your total booking cost.</p>
-            </div>
-
-            <div class="form-card">
-                <h2>🤖</h2>
-                <h3>Smart travel assistant</h3>
-                <p>Get route information and instant booking guidance.</p>
-            </div>
-        </div>
-    </section>
-</main>
-
-<footer>
-    <h2>✈ SkyWay</h2>
-    <p>Smart Flight Reservation System</p>
-    <p>Academic demonstration. All schedules and fares are simulated.</p>
-</footer>
-
-<!-- CHATBOT -->
-
-<button class="chat-toggle" onclick="toggleChat()">
-    💬 Travel Assistant
-</button>
-
-<div class="chat-window" id="chatWindow">
-    <div class="chat-header">
-        <div>
-            <strong>✈ SkyWay Assistant</strong>
-            <small>● Online · Travel Support</small>
-        </div>
-        <button onclick="toggleChat()">×</button>
-    </div>
-
-    <div class="chat-messages" id="chatMessages">
-        <div class="bot-message">
-            Hello! 👋 Welcome to SkyWay.
-
-            I can help you find flights, compare prices,
-            calculate travel distance and guide you through booking.
-        </div>
-    </div>
-
-    <div class="quick-questions">
-        <button onclick="quickAsk('How to book a ticket?')">
-            How to book?
-        </button>
-        <button onclick="quickAsk('Flights from Bangalore to Delhi')">
-            Find flights
-        </button>
-        <button onclick="quickAsk('How to cancel my ticket?')">
-            Cancellation
-        </button>
-    </div>
-
-    <form class="chat-input" onsubmit="sendMessage(event)">
-        <input id="messageInput" placeholder="Ask me anything..." autocomplete="off">
-        <button type="submit">➤</button>
-    </form>
-</div>
-
-<script>
-    function toggleChat() {
-        document.getElementById("chatWindow").classList.toggle("open");
+    sort_options = {
+        "price": "f.price",
+        "duration": "f.duration",
+        "departure": "f.departure"
     }
 
-    function addMessage(text, type) {
-        const messages = document.getElementById("chatMessages");
-        const bubble = document.createElement("div");
-        bubble.className = type + "-message";
-        bubble.textContent = text;
-        messages.appendChild(bubble);
-        messages.scrollTop = messages.scrollHeight;
-        return bubble;
+    db = get_db()
+
+    query = """
+        SELECT f.*, COALESCE(i.seats, f.seats) AS available
+        FROM flights f
+        LEFT JOIN inventory i
+        ON f.id = i.flight_id AND i.travel_date = ?
+        WHERE 1=1
+    """
+
+    params = [travel_date]
+
+    if source:
+        query += " AND f.source = ?"
+        params.append(source)
+
+    if destination:
+        query += " AND f.destination = ?"
+        params.append(destination)
+
+    query += " ORDER BY " + sort_options.get(sort, "f.price")
+
+    if not source and not destination:
+        query += " LIMIT 9"
+
+    flights = db.execute(query, params).fetchall()
+
+    count = db.execute(
+        "SELECT COUNT(*) FROM flights"
+    ).fetchone()[0]
+
+    bookings = []
+
+    if "user_id" in session:
+        bookings = db.execute("""
+            SELECT b.*, f.airline, f.source, f.destination,
+                   f.flight_number, f.departure, f.arrival
+            FROM bookings b
+            JOIN flights f ON b.flight_id = f.id
+            WHERE b.user_id = ?
+            ORDER BY b.id DESC
+        """, (session["user_id"],)).fetchall()
+
+    db.close()
+
+    return render_template(
+        "index.html",
+        cities=CITIES,
+        flights=flights,
+        bookings=bookings,
+        count=count,
+        source=source,
+        destination=destination,
+        travel_date=travel_date,
+        today=datetime.now().date().isoformat(),
+        sort=sort
+    )
+
+
+@app.route("/register", methods=["POST"])
+def register():
+    username = request.form.get("username", "").strip()
+    email = request.form.get("email", "").strip().lower()
+    password = request.form.get("password", "")
+
+    if not username or "@" not in email or len(password) < 6:
+        flash("Enter valid details and a password of at least 6 characters.")
+        return redirect("/")
+
+    db = get_db()
+
+    try:
+        db.execute("""
+            INSERT INTO users(username, email, password)
+            VALUES (?, ?, ?)
+        """, (username, email, generate_password_hash(password)))
+
+        db.commit()
+        flash("Registration successful. Please log in.")
+
+    except sqlite3.IntegrityError:
+        flash("Username or email already exists.")
+
+    finally:
+        db.close()
+
+    return redirect("/")
+
+
+@app.route("/login", methods=["POST"])
+def login():
+    email = request.form.get("email", "").strip().lower()
+    password = request.form.get("password", "")
+
+    db = get_db()
+    user = db.execute(
+        "SELECT * FROM users WHERE email = ?", (email,)
+    ).fetchone()
+    db.close()
+
+    if user and check_password_hash(user["password"], password):
+        session.clear()
+        session["user_id"] = user["id"]
+        session["username"] = user["username"]
+        flash("Welcome, " + user["username"] + "!")
+    else:
+        flash("Invalid email or password.")
+
+    return redirect("/")
+
+
+@app.route("/logout", methods=["POST"])
+def logout():
+    session.clear()
+    return redirect("/")
+
+
+@app.route("/book/<int:flight_id>", methods=["POST"])
+@login_required
+def book(flight_id):
+    passenger = request.form.get("passenger", "").strip()
+    travel_date = request.form.get("date", "")
+
+    try:
+        quantity = int(request.form.get("quantity", 1))
+        date = datetime.strptime(travel_date, "%Y-%m-%d").date()
+
+        if date < datetime.now().date():
+            raise ValueError()
+
+        if not passenger or not 1 <= quantity <= 6:
+            raise ValueError()
+
+    except ValueError:
+        flash("Enter valid passenger details and travel date.")
+        return redirect("/")
+
+    db = get_db()
+
+    try:
+        db.execute("BEGIN IMMEDIATE")
+
+        flight = db.execute(
+            "SELECT * FROM flights WHERE id = ?", (flight_id,)
+        ).fetchone()
+
+        if not flight:
+            raise ValueError("Flight not found.")
+
+        db.execute("""
+            INSERT OR IGNORE INTO inventory
+            VALUES (?, ?, ?)
+        """, (flight_id, travel_date, flight["seats"]))
+
+        result = db.execute("""
+            UPDATE inventory SET seats = seats - ?
+            WHERE flight_id = ? AND travel_date = ?
+            AND seats >= ?
+        """, (quantity, flight_id, travel_date, quantity))
+
+        if result.rowcount != 1:
+            raise ValueError("Not enough seats available.")
+
+        pnr = secrets.token_hex(4).upper()
+        total = flight["price"] * quantity
+
+        db.execute("""
+            INSERT INTO bookings
+            (pnr, user_id, flight_id, passenger,
+             travel_date, quantity, total)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, (
+            pnr, session["user_id"], flight_id,
+            passenger, travel_date, quantity, total
+        ))
+
+        db.commit()
+        flash(f"Booking confirmed! PNR: {pnr}")
+
+    except Exception as error:
+        db.rollback()
+        flash(str(error) if isinstance(error, ValueError)
+              else "Booking failed. Please try again.")
+
+    finally:
+        db.close()
+
+    return redirect("/#bookings")
+
+
+@app.route("/cancel/<int:booking_id>", methods=["POST"])
+@login_required
+def cancel(booking_id):
+    db = get_db()
+
+    try:
+        db.execute("BEGIN IMMEDIATE")
+
+        booking = db.execute("""
+            SELECT * FROM bookings
+            WHERE id = ? AND user_id = ?
+            AND status = 'Confirmed'
+        """, (booking_id, session["user_id"])).fetchone()
+
+        if booking:
+            db.execute("""
+                UPDATE bookings SET status = 'Cancelled'
+                WHERE id = ?
+            """, (booking_id,))
+
+            db.execute("""
+                UPDATE inventory SET seats = seats + ?
+                WHERE flight_id = ? AND travel_date = ?
+            """, (
+                booking["quantity"],
+                booking["flight_id"],
+                booking["travel_date"]
+            ))
+
+            flash("Booking cancelled successfully.")
+
+        db.commit()
+
+    finally:
+        db.close()
+
+    return redirect("/#bookings")
+
+
+@app.route("/chat", methods=["POST"])
+def chatbot():
+    if "user_id" not in session:
+        return jsonify({"reply": "Please log in to continue."}), 401
+    data = request.get_json(silent=True) or {}
+    message = str(data.get("message", ""))[:1000].lower()
+
+    aliases = {
+        "bengaluru": "Bangalore",
+        "bangalore": "Bangalore",
+        "bombay": "Mumbai",
+        "new delhi": "Delhi",
+        "vizag": "Visakhapatnam",
+        "calcutta": "Kolkata",
+        "madras": "Chennai",
+        "cochin": "Kochi"
     }
 
-    function quickAsk(text) {
-        document.getElementById("messageInput").value = text;
-        sendMessage();
-    }
+    for city in CITIES:
+        aliases[city.lower()] = city
+        aliases[CITIES[city][2].lower()] = city
 
-    let busy = false;
+    matches = []
 
-    async function sendMessage(event) {
-        if (event) event.preventDefault();
-        if (busy) return;
+    for alias, city in aliases.items():
+        match = re.search(r"\b" + re.escape(alias) + r"\b", message)
+        if match:
+            matches.append((match.start(), city))
 
-        const input = document.getElementById("messageInput");
-        const message = input.value.trim();
+    matches.sort()
+    cities = list(dict.fromkeys(city for _, city in matches))
 
-        if (!message) return;
+    previous = session.get("chat_route", [])
 
-        busy = true;
-        addMessage(message, "user");
-        input.value = "";
+    if len(cities) >= 2:
+        session["chat_route"] = cities[:2]
 
-        const loading = addMessage("Thinking...", "bot");
+    elif not cities and len(previous) == 2 and any(
+        word in message for word in [
+            "price", "cost", "fare", "distance", "time",
+            "hour", "cheapest", "passenger", "fastest", "flight"
+        ]
+    ):
+        cities = previous
 
-        try {
-            const response = await fetch("/chat", {
-                method: "POST",
-                headers: {"Content-Type": "application/json"},
-                body: JSON.stringify({message: message})
-            });
+    if len(cities) >= 2:
+        source, destination = cities[:2]
 
-            if (!response.ok) throw new Error("Request failed");
+        passenger_match = re.search(
+            r"(\d+)\s*(passengers?|people|persons?|tickets?|adults?)",
+            message
+        )
 
-            const data = await response.json();
-            loading.textContent = data.reply;
+        quantity = min(6, max(1, int(passenger_match.group(1)))) if passenger_match else 1
 
-        } catch (error) {
-            loading.textContent = "Unable to connect. Please try again.";
-        } finally {
-            busy = false;
-            const messages = document.getElementById("chatMessages");
-            messages.scrollTop = messages.scrollHeight;
-        }
-    }
-</script>
+        if "two passengers" in message or "two people" in message:
+            quantity = 2
 
-</body>
-</html>
+        if "three passengers" in message:
+            quantity = 3
+
+        db = get_db()
+
+        order = "duration" if "fastest" in message else "price"
+
+        flights = db.execute(
+            f"""SELECT * FROM flights
+                WHERE source = ? AND destination = ?
+                ORDER BY {order} LIMIT 3""",
+            (source, destination)
+        ).fetchall()
+
+        db.close()
+
+        if flights:
+            first = flights[0]
+
+            reply = (
+                f"✈ {source} to {destination}\n\n"
+                f"📍 Approximate distance: {first['distance']} km\n"
+                f"⏱ Estimated duration: {duration_text(first['duration'])}\n"
+                f"💰 Starting fare: ₹{first['price']:,} per passenger\n\n"
+                "Sample flight options:\n"
+            )
+
+            for flight in flights:
+                reply += (
+                    f"\n{flight['airline']} ({flight['flight_number']})\n"
+                    f"{flight['departure']} → {flight['arrival']}\n"
+                    f"Fare: ₹{flight['price']:,}\n"
+                )
+
+            reply += (
+                f"\nLowest displayed total for {quantity} passenger(s): "
+                f"₹{min(f['price'] for f in flights) * quantity:,}.\n\n"
+                "To book, select these cities and your travel date "
+                "in the search form, then click Book Now.\n\n"
+                "These are demonstration schedules and fares, not live airline data."
+            )
+
+        else:
+            reply = "No sample flights found for this route."
+
+    elif "cancel" in message or "refund" in message:
+        reply = (
+            "To cancel your ticket:\n"
+            "1. Log in to your account.\n"
+            "2. Open My Bookings.\n"
+            "3. Select your reservation.\n"
+            "4. Click Cancel Booking.\n\n"
+            "This demo restores seat availability. "
+            "No real payment or refund is processed."
+        )
+
+    elif "register" in message or "account" in message or "login" in message:
+        reply = (
+            "On the welcome page, choose Register and enter your username, "
+            "email and password, and click Register. "
+            "Then log in using your email and password."
+        )
+
+    elif "pnr" in message or "ticket download" in message or "my ticket" in message:
+        reply = (
+            "Your PNR is a unique booking reference. "
+            "Log in and open My Bookings to view your ticket. "
+            "Use Print Ticket to print or save the page as PDF."
+        )
+
+    elif "baggage" in message or "luggage" in message:
+        reply = (
+            "Baggage allowance depends on the airline, route "
+            "and fare type. Check your airline's official "
+            "baggage policy before travelling."
+        )
+
+    elif "boarding pass" in message or "check-in" in message:
+        reply = (
+            "A boarding pass allows you to board your flight. "
+            "For a real flight, complete check-in through the "
+            "airline website or airport counter. "
+            "This application generates demo reservations only."
+        )
+
+    elif "payment" in message or "pay" in message:
+        reply = (
+            "The displayed fare is the sample total per passenger. "
+            "Multiply it by the number of passengers. "
+            "This application does not charge real money."
+        )
+
+    elif "miss" in message and "flight" in message:
+        reply = (
+            "Contact your airline immediately if you miss a flight. "
+            "Rebooking and refund options depend on its fare rules."
+        )
+
+    elif "connecting" in message:
+        reply = (
+            "A connecting flight requires changing aircraft at "
+            "an intermediate airport. This demo lists direct routes."
+        )
+
+    elif "economy" in message or "business class" in message:
+        reply = (
+            "Economy is generally the standard, lower-cost cabin. "
+            "Business class typically provides additional comfort "
+            "and services. This demo uses economy-style fares."
+        )
+
+    elif "book" in message or "how" in message or "use" in message or "guide" in message:
+        reply = (
+            "Here is how to book your flight:\n\n"
+            "1. Register or log in.\n"
+            "2. Select your departure city.\n"
+            "3. Select your destination.\n"
+            "4. Choose your travel date.\n"
+            "5. Click Search Flights.\n"
+            "6. Compare flights and prices.\n"
+            "7. Enter passenger details.\n"
+            "8. Click Book Now.\n"
+            "9. View your PNR in My Bookings."
+        )
+
+    elif len(cities) == 1:
+        reply = (
+            f"You mentioned {cities[0]}. "
+            "Please provide both your departure city and destination."
+        )
+
+    elif "destination" in message or "cities" in message:
+        reply = "Supported destinations:\n\n" + ", ".join(CITIES.keys())
+
+    else:
+        reply = (
+            "Hello! I'm your SkyWay travel assistant.\n\n"
+            "I can help you with:\n"
+            "✈ Flight searches\n"
+            "📍 Travel distances\n"
+            "⏱ Journey durations\n"
+            "💰 Ticket prices\n"
+            "🎫 Booking and cancellation\n"
+            "👤 Account guidance\n"
+            "🧳 Common travel questions\n\n"
+            "Try asking: Flights from Bangalore to Delhi for 2 passengers."
+        )
+
+    return jsonify({"reply": reply})
+
+
+initialize_database()
+
+if __name__ == "__main__":
+    app.run(debug=False)

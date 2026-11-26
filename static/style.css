@@ -635,3 +635,227 @@ footer p {
         break-inside: avoid;
     }
 }
+
+
+/* Login and Registration Welcome Page */
+
+.welcome-page {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #edf3fc;
+    padding: 25px;
+}
+
+.welcome-container {
+    display: grid;
+    grid-template-columns: 1.1fr 1fr;
+    width: 1100px;
+    max-width: 100%;
+    min-height: 650px;
+    background: white;
+    border-radius: 24px;
+    overflow: hidden;
+    box-shadow: 0 20px 70px #10244a20;
+}
+
+.welcome-banner {
+    background:
+        linear-gradient(135deg, #071b3ded, #2563ebbd),
+        url('https://images.unsplash.com/photo-1436491865332-7a61a109cc05?auto=format&fit=crop&w=1200&q=85')
+        center/cover;
+    color: white;
+    padding: 45px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+}
+
+.welcome-logo {
+    font-size: 35px;
+    font-weight: 800;
+    margin-bottom: 45px;
+}
+
+.welcome-banner .eyebrow {
+    color: #bfdbfe;
+}
+
+.welcome-banner h1 {
+    font-size: clamp(32px, 4vw, 55px);
+    line-height: 1.15;
+    margin: 20px 0;
+    letter-spacing: -1px;
+}
+
+.welcome-banner p {
+    font-size: 16px;
+    color: #dbeafe;
+    line-height: 1.7;
+}
+
+.welcome-features {
+    margin-top: 25px;
+}
+
+.welcome-features p {
+    padding: 12px 18px;
+    background: #ffffff15;
+    border: 1px solid #ffffff25;
+    border-radius: 10px;
+    margin-bottom: 12px;
+}
+
+.welcome-auth {
+    background: white;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 45px;
+    min-width: 0;
+}
+
+.auth-tabs {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 30px;
+    padding: 6px;
+    background: #eff6ff;
+    border-radius: 12px;
+}
+
+.auth-tabs button {
+    flex: 1;
+    padding: 13px;
+    background: white;
+    color: #2563eb;
+    border: none;
+    border-radius: 8px;
+    font-weight: 700;
+    transition: 0.2s;
+}
+
+.auth-tabs button:hover,
+.auth-tabs button:focus {
+    background: #2563eb;
+    color: white;
+}
+
+.welcome-auth h2 {
+    font-size: 30px;
+    color: #10243e;
+    margin-bottom: 10px;
+}
+
+.welcome-auth p {
+    color: #64748b;
+    margin-bottom: 25px;
+}
+
+.welcome-auth label {
+    display: block;
+    font-weight: 600;
+    margin-bottom: 8px;
+}
+
+.welcome-auth input {
+    width: 100%;
+    padding: 15px;
+    margin-bottom: 22px;
+    border: 1px solid #dce3ed;
+    border-radius: 9px;
+    background: #f8fafc;
+    font-size: 14px;
+}
+
+.welcome-auth input:focus {
+    border-color: #2563eb;
+    outline: none;
+    box-shadow: 0 0 0 3px #2563eb15;
+}
+
+.welcome-auth .primary-btn {
+    width: 100%;
+    padding: 15px;
+    font-size: 16px;
+    background: #2563eb;
+    color: white;
+    border: none;
+    border-radius: 9px;
+    cursor: pointer;
+}
+
+.welcome-auth .primary-btn:hover {
+    background: #1d4ed8;
+}
+
+.auth-switch {
+    text-align: center;
+    margin-top: 25px;
+    font-size: 14px;
+}
+
+.auth-switch a {
+    color: #2563eb;
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.auth-switch a:hover {
+    text-decoration: underline;
+}
+
+.welcome-auth .notification {
+    margin-bottom: 20px;
+    border-radius: 8px;
+    font-size: 14px;
+}
+
+/* Mobile Responsive Login Page */
+
+@media (max-width: 768px) {
+    .welcome-page {
+        padding: 15px;
+    }
+
+    .welcome-container {
+        grid-template-columns: 1fr;
+        min-height: auto;
+    }
+
+    .welcome-banner {
+        padding: 30px;
+    }
+
+    .welcome-logo {
+        margin-bottom: 25px;
+    }
+
+    .welcome-banner h1 {
+        font-size: 35px;
+    }
+
+    .welcome-features {
+        display: none;
+    }
+
+    .welcome-auth {
+        padding: 30px 25px;
+    }
+}
+
+@media (max-width: 400px) {
+    .welcome-page {
+        padding: 10px;
+    }
+
+    .welcome-auth {
+        padding: 25px 18px;
+    }
+
+    .welcome-auth h2 {
+        font-size: 25px;
+    }
+}
