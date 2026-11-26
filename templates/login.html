@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Login | SkyBook{% endblock %}
+{% block content %}
+<div class="auth-wrap"><div class="auth-card">
+  <span class="eyebrow">WELCOME BACK</span><h2>Log in to SkyBook</h2>
+  <p class="muted">Access your bookings and plan your next trip.</p>
+  <form method="post">
+    <label class="form-label">Username</label><input class="form-control mb-3" name="username" required>
+    <label class="form-label">Password</label><input class="form-control mb-4" type="password" name="password" required>
+    <button class="btn btn-primary btn-lg w-100">Log in</button>
+  </form>
+  <p class="text-center mt-4 mb-0">New to SkyBook? <a href="{{ url_for('register') }}">Create an account</a></p>
+</div></div>
+{% endblock %}

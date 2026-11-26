@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Book flight | SkyBook{% endblock %}
+{% block content %}
+<div class="container py-4">
+  <span class="eyebrow">PASSENGER DETAILS</span><h2>Complete your booking</h2>
+  <div class="row g-4 mt-1">
+    <div class="col-lg-5">
+      <div class="summary-card">
+        <div class="airline">{{ flight.airline }} <span>✈</span></div>
+        <div class="route my-3">{{ flight.source }} <span>→</span> {{ flight.destination }}</div>
+        <p class="mb-1"><strong>Departure:</strong> {{ flight.departure }}</p>
+        <p class="mb-1"><strong>Arrival:</strong> {{ flight.arrival }}</p>
+        <p class="mb-1"><strong>Available seats:</strong> {{ flight.seats }}</p>
+        <hr><div class="price">₹{{ "%.0f"|format(flight.price) }} <small>/ passenger</small></div>
+      </div>
+    </div>
+    <div class="col-lg-7">
+      <div class="auth-card booking-form">
+        {% if flight.seats > 0 %}
+        <form method="post">
+          <label class="form-label">Passenger full name</label><input class="form-control mb-3" name="passenger_name" required>
+          <label class="form-label">Passenger email</label><input class="form-control mb-3" type="email" name="passenger_email" required>
+          <label class="form-label">Number of passengers</label><input class="form-control mb-4" type="number" name="passengers" min="1" max="{{ flight.seats }}" value="1" required>
+          <button class="btn btn-primary btn-lg w-100">Confirm booking</button>
+        </form>
+        {% else %}<div class="alert alert-warning mb-0">This flight is sold out.</div>{% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

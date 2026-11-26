@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Flight results | SkyBook{% endblock %}
+{% block content %}
+<section class="container py-4">
+  <span class="eyebrow">FLIGHT SEARCH</span>
+  <h2 class="mb-1">Available flights</h2>
+  <p class="muted mb-4">{{ source }} <strong>→</strong> {{ destination }}</p>
+  {% if flights %}
+    <p class="text-secondary">{{ flights|length }} flight option(s) found</p>
+    {% for flight in flights %}
+    <div class="result-card mb-3">
+      <div class="result-airline"><div class="plane-icon">✈</div><div><strong>{{ flight.airline }}</strong><div class="muted small">Sample flight</div></div></div>
+      <div class="result-time"><strong>{{ flight.departure }}</strong><span>{{ flight.source }}</span></div>
+      <div class="flight-line"><span>Non-stop</span><div></div><span>{{ flight.arrival }}</span></div>
+      <div class="result-time"><strong>{{ flight.arrival }}</strong><span>{{ flight.destination }}</span></div>
+      <div class="result-price"><strong>₹{{ "%.0f"|format(flight.price) }}</strong><small>{{ flight.seats }} seats left</small>
+        {% if session.get('user_id') %}
+          <a class="btn btn-primary btn-sm mt-2" href="{{ url_for('book', flight_id=flight.id) }}">Book</a>
+        {% else %}
+          <a class="btn btn-primary btn-sm mt-2" href="{{ url_for('login') }}">Login to book</a>
+        {% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  {% else %}
+    <div class="empty-state"><div class="display-5">✈</div><h4>No flights found</h4><p>Try another city pair. This demo contains a limited set of sample routes.</p><a href="{{ url_for('home') }}" class="btn btn-primary">Search again</a></div>
+  {% endif %}
+</section>
+{% endblock %}
